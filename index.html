@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Low-Cost IoT Smart Street Lighting and Vehicle Counting System</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+  <style>
+    :root {
+      --bg: #111;
+      --surface: #1a1a2e;
+      --border: #333;
+      --text: #eee;
+      --text-muted: #888;
+      --log-bg: #0a0a0a;
+      --heading: #0ff;
+      --footer-text: #555;
+      --toggle-bg: #333;
+      --toggle-color: #eee;
+      --card-label: #888;
+    }
+    .light {
+      --bg: #f5f5f5;
+      --surface: #fff;
+      --border: #ddd;
+      --text: #222;
+      --text-muted: #666;
+      --log-bg: #eee;
+      --heading: #0055aa;
+      --footer-text: #999;
+      --toggle-bg: #ddd;
+      --toggle-color: #222;
+      --card-label: #666;
+    }
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 20px;
+      transition: background .3s, color .3s;
+    }
+    h1 { margin-bottom: 20px; color: var(--heading); font-size: 22px; text-align: center; }
+    .top-bar { display: flex; justify-content: flex-end; margin-bottom: 12px; }
+    .toggle-btn {
+      background: var(--toggle-bg);
+      color: var(--toggle-color);
+      border: none;
+      border-radius: 8px;
+      padding: 8px 16px;
+      cursor: pointer;
+      font-size: 14px;
+      transition: background .3s, color .3s;
+    }
+    .toggle-btn:hover { opacity: .8; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+    .card {
+      background: var(--surface);
+      border-radius: 12px;
+      padding: 16px;
+      border: 1px solid var(--border);
+      transition: background .3s, border .3s;
+      box-shadow: 0 1px 4px rgba(0,0,0,.1);
+    }
+    .card h2 { font-size: 12px; color: var(--card-label); text-transform: uppercase; letter-spacing: 1px; }
+    .card .value { font-size: 30px; font-weight: bold; margin-top: 6px; }
+    .card .unit { font-size: 12px; color: var(--text-muted); }
+    .green { color: #0a0; }
+    .yellow { color: #b8860b; }
+    .red { color: #d32f2f; }
+    .blue { color: #1976d2; }
+    .purple { color: #7c4dff; }
+    .on { color: #0a0; }
+    .off { color: #d32f2f; }
+    .connected { color: #0a0; }
+    .disconnected { color: #d32f2f; }
+    .logs {
+      margin-top: 16px;
+      background: var(--log-bg);
+      border-radius: 12px;
+      padding: 12px;
+      max-height: 200px;
+      overflow-y: auto;
+      font-family: monospace;
+      font-size: 12px;
+      transition: background .3s;
+      border: 1px solid var(--border);
+    }
+    .logs div { padding: 2px 0; border-bottom: 1px solid var(--border); }
+    .chart-wrap {
+      margin-top: 16px;
+      background: var(--surface);
+      border-radius: 12px;
+      padding: 16px;
+      border: 1px solid var(--border);
+      transition: background .3s, border .3s;
+    }
+    footer { text-align: center; margin-top: 30px; padding: 16px; color: var(--footer-text); font-size: 14px; border-top: 1px solid var(--border); }
+  </style>
+</head>
+<body>
+  <div class="top-bar">
+    <button class="toggle-btn" id="themeToggle">Light Mode</button>
+  </div>
+  <h1>Low-Cost IoT Smart Street Lighting and Vehicle Counting System</h1>
+  <div class="grid" id="grid"></div>
+  <div class="chart-wrap">
+    <canvas id="chart"></canvas>
+  </div>
+  <div class="logs" id="logs"></div>
+  <footer>&copy; 2026 sifunacodex</footer>
+
+  <script>
+    // Theme toggle
+    const btn = document.getElementById("themeToggle");
+    const html = document.documentElement;
+    if (localStorage.getItem("theme") === "light") html.classList.add("light");
+    btn.textContent = html.classList.contains("light") ? "Dark Mode" : "Light Mode";
+    btn.addEventListener("click", () => {
+      html.classList.toggle("light");
+      btn.textContent = html.classList.contains("light") ? "Dark Mode" : "Light Mode";
+      localStorage.setItem("theme", html.classList.contains("light") ? "light" : "dark");
+      Chart.defaults.color = html.classList.contains("light") ? "#666" : "#888";
+      chart.update();
+    });
+
+    const fields = [
+      { key: "carCountA", label: "Car Count A", color: "green" },
+      { key: "carCountB", label: "Car Count B", color: "yellow" },
+      { key: "distA", label: "Distance A", unit: "cm", color: "blue" },
+      { key: "distB", label: "Distance B", unit: "cm", color: "blue" },
+      { key: "ldrValue", label: "LDR Value", color: "red" },
+      { key: "isNight", label: "Night Mode", color: "blue" },
+      { key: "lightA", label: "Street Light A", color: "green" },
+      { key: "lightB", label: "Street Light B", color: "yellow" },
+      { key: "timestamp", label: "Last Updated", color: "text-muted" },
+    ];
+
+    const ctx = document.getElementById("chart").getContext("2d");
+    const isLight = () => html.classList.contains("light");
+    const chart = new Chart(ctx, {
+      type: "line",
+      data: {
+        labels: [],
+        datasets: [
+          { label: "Car A", data: [], borderColor: "#0a0", backgroundColor: "rgba(0,170,0,.1)", fill: true, tension: 0.3 },
+          { label: "Car B", data: [], borderColor: "#b8860b", backgroundColor: "rgba(184,134,11,.1)", fill: true, tension: 0.3 },
+        ],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { labels: { color: "#888" } },
+        },
+        scales: {
+          x: { ticks: { color: "#888", maxTicksLimit: 10 }, grid: { color: isLight() ? "#ddd" : "#222" } },
+          y: { ticks: { color: "#888" }, grid: { color: isLight() ? "#ddd" : "#222" } },
+        },
+      },
+    });
+
+    function renderCards(d) {
+      const grid = document.getElementById("grid");
+      const pred = d.prediction || {};
+      const all = [
+        ...fields,
+        { key: "predictedA", label: "Predicted Next A", color: "purple", dynamic: true },
+        { key: "predictedB", label: "Predicted Next B", color: "purple", dynamic: true },
+      ];
+      grid.innerHTML = all.map(f => {
+        let val, cls = f.color, unit = f.unit || "";
+        if (f.dynamic) {
+          const pKey = f.key === "predictedA" ? "carCountA_next" : "carCountB_next";
+          val = pred[pKey];
+          if (val == null) val = "--";
+        } else {
+          val = d[f.key];
+        }
+        if (typeof val === "boolean") {
+          val = val ? "ON" : "OFF";
+          cls = val === "ON" ? "on" : "off";
+        }
+        const colorClass = cls === "text-muted" ? "" : cls;
+        return `<div class="card"><h2>${f.label}</h2><div class="value ${colorClass}" style="${cls === "text-muted" ? "color:var(--text-muted);font-size:16px" : ""}">${val}</div><div class="unit">${unit}</div></div>`;
+      }).join("");
+    }
+
+    function renderLogs(d) {
+      const el = document.getElementById("logs");
+      const status = d.connected ? '<span class="connected">Connected</span>' : '<span class="disconnected">Disconnected</span>';
+      const conf = d.prediction?.confidence;
+      el.innerHTML = `<div style="color:var(--text-muted);margin-bottom:4px;">Status: ${status} &nbsp;|&nbsp; Confidence: ${conf != null ? conf : "--"}</div>`;
+      el.innerHTML += d.raw.slice(-20).reverse().map(r => `<div>${r}</div>`).join("");
+    }
+
+    function updateChart(history) {
+      const labels = history.slice().reverse().map(r => r.ts.split("T")[1] || r.ts);
+      const carA = history.slice().reverse().map(r => r.carA);
+      const carB = history.slice().reverse().map(r => r.carB);
+      chart.data.labels = labels;
+      chart.data.datasets[0].data = carA;
+      chart.data.datasets[1].data = carB;
+      chart.update();
+    }
+
+    async function fetchData() {
+      try {
+        const [dataRes, histRes] = await Promise.all([
+          fetch("/api/data"),
+          fetch("/api/history"),
+        ]);
+        const d = await dataRes.json();
+        const hist = await histRes.json();
+        renderCards(d);
+        renderLogs(d);
+        updateChart(hist);
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    fetchData();
+    setInterval(fetchData, 2000);
+  </script>
+</body>
+</html>
